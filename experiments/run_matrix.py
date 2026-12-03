@@ -161,7 +161,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run PQ-QUIC LEO experiment matrix.")
     parser.add_argument("--starlink", type=Path, default=ROOT_DIR / "traces" / "starlink_15s_trace.csv")
     parser.add_argument("--terrestrial", type=Path, default=ROOT_DIR / "traces" / "terrestrial_trace.csv")
-    parser.add_argument("--output", type=Path, default=ROOT_DIR / "docs" / "data" / "benchmark_results.json")
+    parser.add_argument("--output", type=Path, default=ROOT_DIR / "docs" / "versions" / "v1" / "data" / "benchmark_results.json")
     parser.add_argument("--trials", type=int, default=30)
     args = parser.parse_args()
 

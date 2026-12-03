@@ -26,10 +26,10 @@ services:
       leo_net:
         ipv4_address: 172.28.0.20
     volumes:
-      - ../docs/data:/workspace/docs/data
+      - ../docs/versions/v1/data:/workspace/docs/versions/v1/data
     command: >
       python3 /workspace/experiments/run_matrix.py
-      --output /workspace/docs/data/benchmark_results.json
+      --output /workspace/docs/versions/v1/data/benchmark_results.json
 
 networks:
   leo_net:
