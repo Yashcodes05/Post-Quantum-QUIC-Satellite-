@@ -1,86 +1,85 @@
-# Handover-Aware Post-Quantum QUIC Connection Establishment over LEO Satellite Networks 
- 
-[![Deploy Interactive Analyzer to GitHub Pages](https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-/actions/workflows/pages.yml/badge.svg)](https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-/actions/workflows/pages.yml)
+# Handover-Aware Post-Quantum QUIC Connection Establishment over LEO Satellite Networks
 
-**Live Interactive Analyzer (GitHub Pages):**  
-👉 **https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/**
+[![Deploy site to GitHub Pages](https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-/actions/workflows/pages.yml/badge.svg)](https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-/actions/workflows/pages.yml)
 
-An **Advanced Computer Networks (ACN)** research & engineering project studying how **Post-Quantum Cryptography (PQC)** handshakes in **QUIC** interact with **15-second periodic LEO satellite (Starlink) link handovers**, and evaluating a **Handover-Aware Connection Establishment Scheme** plus certificate-size & resumption mitigations.
+**Live site:** https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/
+**Report (v2.0):** [web](https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/report/) · [PDF](reports/v2/report_v2.pdf) · [Markdown](reports/v2/report.md)
+**All versions:** https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/versions/
 
----
+Advanced Computer Networks project by **Yash, Advait and Shashwat**.
 
-## Why This is an ACN (Transport & Network Layer) Project
+## In one paragraph
 
-While prior PQC-QUIC benchmarks run on `< 0.1 ms` loss-free terrestrial testbeds and prior LEO transport work (StarQUIC, SatPipe, SaTCP, LeoCC) focuses on congestion control *after* connection setup, this project targets the **connection-establishment phase**:
+Post-quantum (PQ) cryptography protects connections against future quantum computers, but its keys and signatures are large. Starlink-style LEO satellite links switch every user to a new satellite every 15 seconds (at 12, 27, 42 and 57 s past each minute), losing packets for a fraction of a second. We compare **RSA, ECC, PQ and PQ + our Handover-Aware Establishment scheme (HAE)** for QUIC handshakes over such a link. Algorithm sizes and timings are measured with liboqs and OpenSSL. The network is simulated packet by packet following RFC 9000/9002.
 
-1. **Multi-Packet Handshake Exposure $(1 - p)^N$:** PQ key exchanges (ML-KEM/Kyber) and signatures (ML-DSA/Dilithium, Falcon, SPHINCS+) expand server handshake flights from ~3 packets (RSA-2048) to 10–92 packets.
-2. **QUIC Anti-Amplification Limit (`3×` Rule) & Address Validation:** Larger PQ certificate chains trigger QUIC's `3×` unvalidated-byte cap and `Retry` packets (`+1 RTT`).
-3. **15-Second LEO Handover Collisions (`12, 27, 42, 57s` marks):** Handover-induced RTT spikes and burst packet loss trigger RFC 9002 Probe Timeouts (PTO) and exponential backoff during the handshake.
-4. **Handover-Aware Establishment Scheme:** Schedule-aware handshake initiation, adaptive PTO/retransmission pacing around handover windows, and dynamic profile/resumption selection.
+## Headline results (version 2.0, 20,000 simulated connections per set-up)
 
----
+| Set-up over Starlink model | Mean | Slowest 1 % (p99) | Over 1 s | Quantum-safe |
+|---|---|---|---|---|
+| RSA-2048 certificates | 55.8 ms | 1,032 ms | 1.10 % | No |
+| ECDSA P-256 certificates | 56.5 ms | 1,035 ms | 1.30 % | No |
+| ML-KEM-768 + ML-DSA-65 | 103.4 ms | 1,077 ms | 1.54 % | Yes |
+| **ML-KEM-768 + ML-DSA-65 with HAE** | **88.9 ms** | **287 ms** | **0.01 %** | **Yes** |
 
-## Repository Architecture
+HAE consists of three standards-compliant changes:
+
+1. **HAE-1** seeds the initial RTT with the known LEO path RTT.
+2. **HAE-2** never fires a retransmission probe into a predicted handover window.
+3. **HAE-3** has the client pre-pay QUIC's 3× amplification credit for the large PQ certificate flight.
+
+See the report for the ablation, robustness study and limitations. This is a **simulation study**; validating it on a real QUIC stack and a real dish is the next step.
+
+## Repository layout
 
 ```text
-├── docs/                       # Interactive GitHub Pages Frontend (zero-build HTML/CSS/JS)
-│   ├── index.html              # Dashboard: RQ1–RQ4 views, Handover Timeline, qlog/JSON uploader
-│   ├── styles.css              # Dark network-telemetry UI theme
-│   ├── app.js                  # Interactive charts, RFC 9002/9000 transport simulator & analyzer
-│   └── data/                   # Pre-generated trace & benchmark JSON datasets
-├── docker/
-│   ├── Dockerfile              # Ubuntu 24.04 + iproute2 (tc/netem) + Python + OQS/QUIC tooling
-│   └── docker-compose.yml      # Isolated Client <-> NetEm Router <-> Server topology
-├── traces/
-│   ├── starlink_15s_trace.csv  # 60s LEO trace with 12/27/42/57s handover RTT & loss bursts
-│   └── terrestrial_trace.csv   # Stable terrestrial baseline trace
-├── emulator/
-│   └── replay_trace.py         # Drives Linux `tc netem` dynamically from CSV traces
-├── scheme/
-│   └── handover_aware.py       # Handover-Aware QUIC initiation, adaptive PTO & profile selector
-├── experiments/
-│   ├── quic_transport_sim.py   # RFC 9000/9002 QUIC handshake + 3x anti-amplification simulator
-│   └── run_matrix.py           # Sweeps RQ1–RQ4 matrix & exports JSON/CSV for docs/ and analysis/
-├── analysis/
-│   └── analyze_qlog.py         # Parses qlog / experiment JSON & prints summary tables
-└── .github/workflows/pages.yml # Auto-deploys docs/ to GitHub Pages on push to main
+├── v2/                         # Version 2 research code (current)
+│   ├── bench/                  # Crypto benchmark (C, liboqs + OpenSSL) and real X.509 chain sizes
+│   │   └── results/            # Measured sizes/timings and certificate sizes (JSON)
+│   ├── sim/                    # Packet-level QUIC handshake model, link model, HAE, experiment runner
+│   └── results/results_v2.json # Every number used in the report and site
+├── reports/
+│   ├── v2/                     # Report v2.0: report.md and report_v2.pdf
+│   └── build_report_html.py    # Renders the report into docs/report/
+├── docs/                       # GitHub Pages site (current = v2)
+│   ├── index.html              # Results site
+│   ├── data/results_v2.json
+│   ├── report/                 # Report as a web page
+│   └── versions/               # Version index; v1/ = original site, unchanged apart from an "archived" banner
+├── experiments/ scheme/ emulator/ analysis/ traces/ docker/   # Version 1 code, kept for the record
+└── CHANGELOG.md
 ```
 
----
+## Reproduce version 2
 
-## Quick Start
-
-### 1. View & Use the Interactive Analyzer Locally
-Open `docs/index.html` via a local HTTP server:
 ```bash
-python -m http.server 8080 --directory docs
-# Visit http://localhost:8080
+# Measure algorithms (needs liboqs 0.14.0 and OpenSSL 3 development headers)
+cd v2/bench
+gcc -O2 -o cryptobench cryptobench.c -loqs -lcrypto
+./cryptobench 300 > results/crypto_results.jsonl
+python3 certsizes.py results/crypto_results.jsonl results/cert_sizes.json
+
+# Run every experiment (Python 3.10+, standard library only, about one minute on 2 cores)
+cd ../sim
+python3 run_experiments.py              # add --quick for a 10-second smoke run
+
+# Rebuild the site data and the report page
+cd ../..
+python3 - <<'EOF'
+import json
+r = json.load(open('v2/results/results_v2.json'))
+r['crypto'] = [json.loads(l) for l in open('v2/bench/results/crypto_results.jsonl')]
+c = json.load(open('v2/bench/results/cert_sizes.json')); c.pop('method', None); r['certs'] = c
+json.dump(r, open('docs/data/results_v2.json', 'w'), separators=(',', ':'))
+EOF
+python3 reports/build_report_html.py
+python3 -m http.server 8080 --directory docs   # open http://localhost:8080
 ```
-Or visit the deployed GitHub Pages site directly once Pages is enabled in **Repository Settings → Pages → Source: GitHub Actions**.
 
-### 2. Run the Experiment & Trace Matrix (Python 3.10+)
-Re-generate the full RQ1–RQ4 dataset (`docs/data/benchmark_results.json`) and view CLI telemetry tables:
-```bash
-python experiments/run_matrix.py
-python analysis/analyze_qlog.py docs/data/benchmark_results.json
-```
-You can also upload any generated `.json` or `qlog` file directly into the **Upload & Inspect Trace/qlog** tab on the GitHub Pages frontend.
+## Versions
 
-### 3. Run Real Linux `tc/netem` Emulation via Docker
-Requires Docker with Linux containers (`NET_ADMIN` capability for `tc/netem`):
-```bash
-cd docker
-docker compose up --build
-```
-Inside the router container, `emulator/replay_trace.py` applies real-time `tc qdisc change dev eth0 root netem delay ... loss ...` updates every 100 ms from `traces/starlink_15s_trace.csv`.
+| Version | Date | Git tag | Site |
+|---|---|---|---|
+| 2.0 (current) | 3 Dec 2026 | `v2.0` | [/](https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/) |
+| 1.0 | Nov 2026 | `v1.0` | [/versions/v1/](https://yashcodes05.github.io/Post-Quantum-QUIC-Satellite-/versions/v1/) |
 
----
-
-## Research Questions Covered
-
-| RQ | Focus | Interactive View in Frontend |
-|----|-------|------------------------------|
-| **RQ1** | Handover start-time offset across the 15s cycle (`12, 27, 42, 57s`) | **Handover Cycle Sweep** chart & live timeline |
-| **RQ2** | PQ algorithm size, packet count $N$, and `3×` anti-amplification limit | **Algorithm & Amplification Matrix** |
-| **RQ3** | Handover-Aware Scheme vs. Unmodified QUIC (latency & failure rate) | **Scheme Comparison & Simulator** |
-| **RQ4** | Certificate compression, MTC-style size reduction, and 0-RTT resumption | **Mitigation Impact Analyzer** |
+Version 1 numbers come from a simpler model and are superseded; they are kept for traceability. See [CHANGELOG.md](CHANGELOG.md).
