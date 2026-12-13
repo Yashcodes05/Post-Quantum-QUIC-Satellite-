@@ -1,0 +1,69 @@
+{
+  "method": "Build realistic 3-level X.509 chains (root -> intermediate -> leaf) with\ntypical Web PKI extensions and measure DER sizes for RSA-2048 and ECDSA-P256.\nThen derive post-quantum certificate sizes by swapping in the exact public-key\nand signature sizes measured from liboqs (crypto_results.jsonl).\n\nMethod for PQ: DER(PQ cert) = DER(ECDSA cert) - ECDSA SPKI - ECDSA signature\n               + PQ SPKI (raw key + ASN.1 wrapping) + PQ signature (+ BIT STRING header).",
+  "RSA-2048": {
+    "leaf_der": 1080,
+    "intermediate_der": 1095,
+    "root_der": 876,
+    "leaf_spki": 294,
+    "int_spki": 294,
+    "leaf_sig": 256,
+    "int_sig": 256
+  },
+  "ECDSA-P256": {
+    "leaf_der": 684,
+    "intermediate_der": 699,
+    "root_der": 480,
+    "leaf_spki": 91,
+    "int_spki": 91,
+    "leaf_sig": 71,
+    "int_sig": 71
+  },
+  "pq": {
+    "ML-DSA-44": {
+      "leaf_der": 4280,
+      "intermediate_der": 4295,
+      "public_key": 1312,
+      "signature": 2420
+    },
+    "ML-DSA-65": {
+      "leaf_der": 5809,
+      "intermediate_der": 5824,
+      "public_key": 1952,
+      "signature": 3309
+    },
+    "ML-DSA-87": {
+      "leaf_der": 7767,
+      "intermediate_der": 7782,
+      "public_key": 2592,
+      "signature": 4627
+    },
+    "Falcon-512": {
+      "leaf_der": 2106,
+      "intermediate_der": 2121,
+      "public_key": 897,
+      "signature": 661
+    },
+    "Falcon-1024": {
+      "leaf_der": 3621,
+      "intermediate_der": 3636,
+      "public_key": 1793,
+      "signature": 1280
+    },
+    "SPHINCS+-SHA2-128s-simple": {
+      "leaf_der": 8432,
+      "intermediate_der": 8447,
+      "public_key": 32,
+      "signature": 7856
+    },
+    "SPHINCS+-SHA2-128f-simple": {
+      "leaf_der": 17664,
+      "intermediate_der": 17679,
+      "public_key": 32,
+      "signature": 17088
+    }
+  },
+  "overhead_bytes": {
+    "leaf": 519,
+    "intermediate": 534
+  }
+}

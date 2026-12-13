@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project versions</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--soft:light-dark(#4b5058,#a9bcb1);--rule:light-dark(#e3e6e8,#1d3328);--g:light-dark(#00794a,#2fe09a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;padding:clamp(24px,5vw,56px) max(5vw,16px)}
+main{max-width:880px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 10px}
+a{color:var(--g)}
+table{border-collapse:collapse;width:100%;margin-top:20px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--soft);font-size:14px;font-weight:600}
+.scroll{overflow-x:auto}
+p{color:var(--soft);max-width:68ch}
+</style>
+</head>
+<body><main>
+<h1>All versions of the project</h1>
+<p>Every published version stays online so results can be traced. Git tags mark the same points in the code: <code>v1.0</code> and <code>v2.0</code>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Version</th><th>Date</th><th>What it contains</th><th>Links</th></tr></thead>
+<tbody>
+<tr><td><b>2.0 (current)</b></td><td>3 Dec 2026</td><td>Measured algorithm sizes and timings (liboqs, OpenSSL), real certificate chains, packet-level RFC 9000/9002 handshake model, four-way comparison (RSA, ECC, PQ, PQ + HAE), redesigned HAE scheme, ablation and robustness study, full report.</td><td><a href="../index.html">Site</a> · <a href="../report/">Report</a></td></tr>
+<tr><td>1.0</td><td>Nov 2026</td><td>First prototype: simplified handshake model, start-time gate, adaptive PTO and profile switching, interactive analyzer. Numbers superseded by 2.0.</td><td><a href="v1/index.html">Site</a></td></tr>
+</tbody></table></div>
+<p style="margin-top:24px"><a href="../index.html">Back to the current version</a></p>
+</main></body></html>

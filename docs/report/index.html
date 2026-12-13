@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQ-QUIC report v2</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#111216,#e8f3ec);--soft:light-dark(#4b5058,#a9bcb1);--rule:light-dark(#e3e6e8,#1d3328);--g:light-dark(#00794a,#2fe09a);--tint:light-dark(#eafaf2,#0c2117)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.65 Georgia,"Times New Roman",serif;overflow-x:clip}
+.bar{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--rule);font:14px system-ui,sans-serif;display:flex;gap:16px;overflow-x:auto;padding:10px max(5vw,16px)}
+.bar a{flex:none;color:var(--ink);text-decoration:none}.bar a:hover{color:var(--g)}
+main{max-width:820px;margin:0 auto;padding:28px max(5vw,16px) 64px}
+h1{font:700 clamp(28px,4vw,40px)/1.1 system-ui,sans-serif;letter-spacing:-.02em;margin:10px 0 12px}
+h2{font:700 25px/1.2 system-ui,sans-serif;margin:42px 0 10px;padding-top:12px;border-top:1px solid var(--rule)}
+h3{font:600 19px/1.3 system-ui,sans-serif;margin:26px 0 8px}
+a{color:var(--g);overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font:14px/1.45 system-ui,sans-serif;margin:12px 0}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--soft);font-weight:600}
+.scroll,pre{overflow-x:auto}
+pre{background:var(--tint);padding:14px;border-radius:6px;font-size:14px}
+code{font-size:.9em}
+hr{border:0}
+@media print{.bar{display:none}body{font-size:11.5pt}h2{break-after:avoid}}
+</style></head><body>
+<div class="bar"><a href="../index.html">← Results site</a><a href="#summary">Summary</a><a href="#1-introduction">1. Introduction</a><a href="#2-background-rsa-ecc-and-post-quantum-cryptography">2. Background: RSA, ECC and post-quantum cryptography</a><a href="#3-related-work-and-novelty">3. Related work and novelty</a><a href="#4-method">4. Method</a><a href="#5-results">5. Results</a><a href="#6-the-hae-scheme">6. The HAE scheme</a><a href="#7-limitations-and-threats-to-validity">7. Limitations and threats to validity</a><a href="#8-next-steps-toward-publication">8. Next steps toward publication</a><a href="#9-conclusion">9. Conclusion</a><a href="#references">References</a><a href="#appendix-a-reproducing-the-results">Appendix A. Reproducing the results</a><a href="#appendix-b-originality-statement">Appendix B. Originality statement</a><a href="../versions/">Versions</a></div>
+<main><h1 id="handover-aware-post-quantum-quic-connection-establishment-over-leo-satellite-networks">Handover-Aware Post-Quantum QUIC Connection Establishment over LEO Satellite Networks</h1>
+<p><strong>Research report, version 2.0 (3 December 2026)</strong>
+Yash, Advait, Shashwat. Advanced Computer Networks project.
+Code, data and live results: <a href="https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-">https://github.com/Yashcodes05/Post-Quantum-QUIC-Satellite-</a></p>
+<hr />
+<h2 id="summary">Summary</h2>
+<p>The internet is moving to post-quantum (PQ) cryptography because a large quantum computer would break RSA and elliptic-curve cryptography (ECC). PQ algorithms are fast to compute, but their keys and signatures are much larger. At the same time, more users connect through low-Earth-orbit (LEO) satellite networks such as Starlink, which switch every user to a new satellite on a fixed 15-second schedule. Each switch (a <em>handover</em>) brings a short burst of delay and packet loss.</p>
+<p>We asked what happens when the two meet: a large PQ handshake in QUIC, the protocol behind HTTP/3, running into a satellite handover. We compared four set-ups: RSA, ECC, PQ, and PQ with our Handover-Aware Establishment scheme (HAE). Algorithm sizes and timings were measured with real cryptographic libraries. The network was simulated packet by packet, following the QUIC standards, over 20,000 connections per set-up.</p>
+<p>Main findings:</p>
+<ol>
+<li>A PQ handshake (ML-KEM-768 + ML-DSA-65) sends about <strong>16.3 KB</strong> from the server, against <strong>1.8 KB</strong> for ECC and <strong>2.7 KB</strong> for RSA. Over the satellite link it takes <strong>103 ms</strong> on average, against <strong>56–57 ms</strong> for RSA and ECC.</li>
+<li>Handovers hit every algorithm. About <strong>1.1–1.5 %</strong> of all connections take over one second, because standard QUIC waits about one second before resending a lost first packet. For a PQ handshake started at the moment of a handover, <strong>72 %</strong> take over one second.</li>
+<li>HAE makes three standards-compliant changes that use the public handover schedule. It cuts the slowest 1 % of PQ handshakes from <strong>1,077 ms to 287 ms</strong> and the share over one second from <strong>1.54 % to 0.01 %</strong>. It costs about <strong>3.6 KB</strong> of extra upload per connection.</li>
+<li>With HAE, PQ handshakes over Starlink have a better tail (p99 287 ms) than today's unmodified RSA and ECC handshakes (p99 about 1,030 ms).</li>
+</ol>
+<hr />
+<h2 id="1-introduction">1. Introduction</h2>
+<h3 id="11-the-problem">1.1 The problem</h3>
+<p>Every secure web connection starts with a handshake. The two sides agree on a secret key, and the server proves its identity with a certificate. Today both steps use RSA or ECC. Shor's algorithm [28] solves the mathematical problems behind both in polynomial time on a quantum computer. An attacker can also record encrypted traffic now and decrypt it later ("harvest now, decrypt later"), so key exchange must move to quantum-safe algorithms before such machines exist.</p>
+<p>In August 2024 NIST published three PQ standards: ML-KEM for key establishment (FIPS 203) [1], and ML-DSA [2] and SLH-DSA [3] for signatures. They are secure against known quantum attacks and run quickly on ordinary processors. Their cost is size. An ML-DSA-65 signature is 3,309 bytes, against 72 bytes for ECDSA P-256 (Table 2).</p>
+<p>Size matters most where packets are lost. LEO satellite networks lose packets in a regular pattern. Measurement studies found that Starlink re-assigns satellites to user dishes from a global controller every 15 seconds, at 12, 27, 42 and 57 seconds past each minute [8, 9]. Around each switch, latency spikes and loss rises [10].</p>
+<p>QUIC [4] carries the TLS 1.3 handshake [6, 7] over UDP. It has two rules that make large handshakes fragile:</p>
+<ul>
+<li><strong>Anti-amplification limit.</strong> Until the client's address is confirmed, a server may send at most three times the bytes it has received [4, §8.1]. A ClientHello fills one or two 1,200-byte datagrams, so the server may send only 3.6 or 7.2 KB at first. A 16 KB PQ flight must wait an extra round trip.</li>
+<li><strong>Probe timeout (PTO).</strong> When a packet is lost before any round-trip time has been measured, RFC 9002 assumes an RTT of 333 ms, so the first retry fires after about one second, and each further retry waits twice as long [5, §6.2].</li>
+</ul>
+<p>A single lost packet during a handover can therefore turn a 40 ms handshake into a one-second one.</p>
+<h3 id="12-research-questions">1.2 Research questions</h3>
+<ul>
+<li><strong>RQ1.</strong> How do RSA, ECC and PQ handshakes compare on a Starlink-like link, in size, speed and reliability?</li>
+<li><strong>RQ2.</strong> How much worse is a handshake that overlaps a handover, and why?</li>
+<li><strong>RQ3.</strong> Can the endpoints use the public handover schedule to avoid most of the damage, without changing the protocol?</li>
+<li><strong>RQ4.</strong> Which parts of such a scheme matter, and how robust is it when the link differs from our model?</li>
+</ul>
+<h3 id="13-contributions">1.3 Contributions</h3>
+<ol>
+<li>Measured sizes and compute times for RSA, ECC, ML-KEM, ML-DSA, Falcon and SLH-DSA, and real X.509 certificate chains for RSA and ECDSA, with PQ chain sizes derived from them (Section 4.1).</li>
+<li>An open, packet-level model of the QUIC handshake (RFC 9000/9002) over a LEO link with scheduled handovers (Sections 4.2–4.3).</li>
+<li>A four-way comparison of RSA, ECC, PQ and PQ + HAE (Section 5).</li>
+<li>HAE, a handover-aware establishment scheme of three changes that need no new protocol messages, with an ablation study and a robustness study (Sections 6 and 5.4–5.6).</li>
+<li>A design lesson: the first version's idea of delaying the start of a handshake costs more than it saves once recovery is handover-aware, so we replaced it (Section 5.3).</li>
+</ol>
+<hr />
+<h2 id="2-background-rsa-ecc-and-post-quantum-cryptography">2. Background: RSA, ECC and post-quantum cryptography</h2>
+<h3 id="21-rsa">2.1 RSA</h3>
+<p>RSA's security rests on the difficulty of factoring a large number into its two prime factors. TLS 1.3 no longer uses RSA to exchange keys; it is used only to sign, mostly in certificates. A 2,048-bit key gives about 112 bits of classical security. Signing is slow (about 355 µs in our measurement) but verifying is fast (27 µs), and keys and signatures are moderate in size (256-byte signature).</p>
+<h3 id="22-elliptic-curve-cryptography">2.2 Elliptic-curve cryptography</h3>
+<p>ECC rests on the difficulty of the discrete logarithm on an elliptic curve. It gives the same classical security as RSA with much smaller keys. X25519 is the usual key exchange in TLS 1.3, and ECDSA P-256 or Ed25519 the usual signatures. A P-256 signature is about 72 bytes and a public key 65 bytes.</p>
+<h3 id="23-why-both-fail-against-a-quantum-computer">2.3 Why both fail against a quantum computer</h3>
+<p>Shor's algorithm factors integers and computes discrete logarithms, including on elliptic curves, in polynomial time [28]. A large enough quantum computer would therefore break RSA and ECC at every key size; making keys longer does not help. Symmetric ciphers such as AES are only weakened (by Grover's algorithm) and stay safe with 256-bit keys.</p>
+<h3 id="24-post-quantum-algorithms">2.4 Post-quantum algorithms</h3>
+<ul>
+<li><strong>ML-KEM (FIPS 203, formerly Kyber)</strong> is a key-encapsulation mechanism based on the Module Learning With Errors lattice problem. The client sends a public key and the server returns a ciphertext. Both are about 1 KB at level 3.</li>
+<li><strong>ML-DSA (FIPS 204, formerly Dilithium)</strong> is a lattice-based signature. It is fast, but a level-3 signature is 3.3 KB and the public key 1.9 KB.</li>
+<li><strong>Falcon (to become FN-DSA)</strong> is a lattice signature with much smaller signatures (about 660 bytes) but complex, slow key generation.</li>
+<li><strong>SLH-DSA (FIPS 205, formerly SPHINCS+)</strong> relies only on hash functions, the most conservative assumption, but signatures are 7.9–17 KB and signing is slow.</li>
+<li><strong>Hybrid key exchange</strong> (for example X25519MLKEM768, now used by major browsers) combines a classical and a PQ algorithm, so the connection is safe if either one holds.</li>
+</ul>
+<h3 id="25-comparison-of-the-four-set-ups">2.5 Comparison of the four set-ups</h3>
+<p><strong>Table 1. The four configurations compared in this study.</strong> Handshake sizes are computed from measured component sizes; timings and network results are from Sections 4 and 5.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>RSA (today)</th>
+<th>ECC (today)</th>
+<th>Post-quantum</th>
+<th>Post-quantum + HAE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Key exchange</td>
+<td>X25519</td>
+<td>X25519</td>
+<td>ML-KEM-768</td>
+<td>ML-KEM-768</td>
+</tr>
+<tr>
+<td>Certificates and signature</td>
+<td>RSA-2048</td>
+<td>ECDSA P-256</td>
+<td>ML-DSA-65</td>
+<td>ML-DSA-65</td>
+</tr>
+<tr>
+<td>Safe against quantum computers</td>
+<td>No</td>
+<td>No</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>ClientHello</td>
+<td>366 B (1 datagram)</td>
+<td>366 B (1 datagram)</td>
+<td>1,518 B (2 datagrams)</td>
+<td>1,518 B + 3 padding datagrams</td>
+</tr>
+<tr>
+<td>Server first flight</td>
+<td>2.7 KB (3 datagrams)</td>
+<td>1.8 KB (2 datagrams)</td>
+<td>16.3 KB (15 datagrams)</td>
+<td>16.3 KB (15 datagrams)</td>
+</tr>
+<tr>
+<td>Exceeds 3× amplification limit</td>
+<td>No</td>
+<td>No</td>
+<td>Yes (limit 7.2 KB)</td>
+<td>Credit raises the limit to 18 KB</td>
+</tr>
+<tr>
+<td>Crypto time, server / client</td>
+<td>0.45 / 0.17 ms</td>
+<td>0.11 / 0.28 ms</td>
+<td>0.06 / 0.08 ms</td>
+<td>0.06 / 0.08 ms</td>
+</tr>
+<tr>
+<td>Mean handshake over Starlink model</td>
+<td>55.8 ms</td>
+<td>56.5 ms</td>
+<td>103.4 ms</td>
+<td>88.9 ms</td>
+</tr>
+<tr>
+<td>Slowest 1 % (p99)</td>
+<td>1,032 ms</td>
+<td>1,035 ms</td>
+<td>1,077 ms</td>
+<td>287 ms</td>
+</tr>
+<tr>
+<td>Share over 1 s</td>
+<td>1.10 %</td>
+<td>1.30 %</td>
+<td>1.54 %</td>
+<td>0.01 %</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Why PQ is better and where it hurts.</strong> PQ algorithms are the only option of the four that stays secure against a quantum attacker, and on a CPU they are as fast as or faster than RSA and ECC. Their weakness is size: about nine times more bytes on the wire than ECC. Over a satellite link that size costs an extra round trip (amplification limit and initial congestion window) and many more packets that can be lost in a handover. HAE leaves the cryptography untouched and targets exactly those network costs.</p>
+<h3 id="26-quic-handshake-essentials">2.6 QUIC handshake essentials</h3>
+<p>A QUIC client sends its ClientHello in Initial packets, each padded to at least 1,200 bytes. The server answers with its ServerHello in an Initial packet, then EncryptedExtensions, Certificate, CertificateVerify and Finished in Handshake packets. The client can decrypt Handshake packets only after it has the ServerHello. The server's address check ends when it receives a Handshake packet from the client. Until then the 3× limit applies. Separately, the server may not have more than an initial congestion window of 10 full packets (12,000 bytes) in flight [5, §7.2].</p>
+<hr />
+<h2 id="3-related-work-and-novelty">3. Related work and novelty</h2>
+<p><strong>Table 3. Closest prior work and how this study differs</strong> (literature search, 3 December 2026).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Work</th>
+<th>What it studies</th>
+<th>Handover model</th>
+<th>What it lacks for our question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StarQUIC [11], SaTCP [13], StarTCP [12], AHD [14]</td>
+<td>Congestion control for TCP/QUIC data transfer over Starlink; use the 15 s pattern to avoid needless window cuts or stall during handovers</td>
+<td>Starlink 15 s schedule or detection</td>
+<td>No post-quantum crypto; focus on data transfer after the handshake</td>
+</tr>
+<tr>
+<td>PQ-WireGuard and PQ-IPsec over LEO [15]</td>
+<td>PQ VPN handshakes under emulated satellite conditions</td>
+<td>Static snapshots, no handovers</td>
+<td>No QUIC; no handover timing; no mitigation</td>
+</tr>
+<tr>
+<td>Kwon and Yoon, SpaceSec 2026 [16]</td>
+<td>PQ certificate fragmentation over LEO in ns-3</td>
+<td>Single reconnect to a new station</td>
+<td>TCP only; no schedule; recommends Falcon</td>
+</tr>
+<tr>
+<td>Mutlugun et al. [17]</td>
+<td>PQ IKEv2 over satellite links</td>
+<td>Delay and loss only</td>
+<td>No handovers, no QUIC</td>
+</tr>
+<tr>
+<td>Eichen et al. [18]</td>
+<td>Pre-shared-key DTLS for constrained and non-terrestrial networks</td>
+<td>Motivational only</td>
+<td>No simulation of handovers</td>
+</tr>
+<tr>
+<td>Montenegro et al. [19], Raavi et al. [20], Sikeridis et al. [21]</td>
+<td>PQ in TLS and QUIC on terrestrial networks</td>
+<td>None</td>
+<td>No satellite link</td>
+</tr>
+<tr>
+<td>Indian work: IIT Bombay / IIT Gandhinagar [24], IIT Jammu [25]</td>
+<td>PQ in mTLS under varied network conditions; PQ readiness of Indian and global domains</td>
+<td>None</td>
+<td>No satellite or QUIC handshake study</td>
+</tr>
+</tbody>
+</table></div>
+<p>Two lines of work exist side by side: handover-aware transport for LEO data transfer, and PQ handshake performance studies. We found no published work that studies post-quantum QUIC connection establishment against the Starlink handover schedule, or that proposes handover-aware handshake recovery. HAE-2 shares its core intuition, using the known handover times, with StarTCP and StarQUIC, and we credit them for it. Our contribution is applying it to the handshake phase, where QUIC has no RTT estimate and is bound by the amplification limit, and combining it with PQ-specific fixes. This statement reflects published, searchable work only; work under review elsewhere may exist.</p>
+<hr />
+<h2 id="4-method">4. Method</h2>
+<h3 id="41-measuring-the-algorithms">4.1 Measuring the algorithms</h3>
+<p>We built liboqs 0.14.0 [26] and wrote a C benchmark (<code>v2/bench/cryptobench.c</code>) that runs each operation 300 times and reports the median, next to OpenSSL 3.0.13 for RSA, ECDSA, Ed25519, X25519 and P-256 ECDH. All runs checked correctness (shared secrets match, signatures verify). The machine was one core of an Intel Xeon at 2.3 GHz.</p>
+<p><strong>Table 2. Measured sizes and times</strong> (bytes; microseconds, median of 300 runs).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Algorithm</th>
+<th>Quantum-safe</th>
+<th>Public key</th>
+<th>Signature / ciphertext</th>
+<th>Sign or encaps</th>
+<th>Verify or decaps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RSA-2048 (PSS)</td>
+<td>No</td>
+<td>294 (SPKI)</td>
+<td>256</td>
+<td>354.7</td>
+<td>27.5</td>
+</tr>
+<tr>
+<td>ECDSA P-256</td>
+<td>No</td>
+<td>65</td>
+<td>72</td>
+<td>21.4</td>
+<td>61.7</td>
+</tr>
+<tr>
+<td>X25519</td>
+<td>No</td>
+<td>32</td>
+<td>32</td>
+<td>53.4 (keygen)</td>
+<td>38.1 (derive)</td>
+</tr>
+<tr>
+<td>ML-KEM-768</td>
+<td>Yes</td>
+<td>1,184</td>
+<td>1,088</td>
+<td>7.6</td>
+<td>8.9</td>
+</tr>
+<tr>
+<td>ML-DSA-44</td>
+<td>Yes</td>
+<td>1,312</td>
+<td>2,420</td>
+<td>34.3</td>
+<td>13.8</td>
+</tr>
+<tr>
+<td>ML-DSA-65</td>
+<td>Yes</td>
+<td>1,952</td>
+<td>3,309</td>
+<td>56.8</td>
+<td>21.7</td>
+</tr>
+<tr>
+<td>ML-DSA-87</td>
+<td>Yes</td>
+<td>2,592</td>
+<td>4,627</td>
+<td>74.7</td>
+<td>33.3</td>
+</tr>
+<tr>
+<td>Falcon-512</td>
+<td>Yes</td>
+<td>897</td>
+<td>661 (max 752)</td>
+<td>174.3</td>
+<td>33.8</td>
+</tr>
+<tr>
+<td>SLH-DSA-128s (SPHINCS+)</td>
+<td>Yes</td>
+<td>32</td>
+<td>7,856</td>
+<td>137,911.8</td>
+<td>215.9</td>
+</tr>
+</tbody>
+</table></div>
+<p>The sizes match the published parameter sets [1–3].</p>
+<p><strong>Certificates.</strong> With the Python <code>cryptography</code> library we built real three-level chains (root, intermediate, leaf) with typical Web-PKI extensions (subject alternative names, key usage, extended key usage, key identifiers, OCSP and CA-issuer URLs, policies). Leaf and intermediate DER sizes were 1,080 and 1,095 bytes for RSA-2048, and 684 and 699 bytes for ECDSA P-256. For PQ chains we kept the measured ECDSA overhead (names, validity, extensions: 519 and 534 bytes) and replaced the ECDSA key and signature with the PQ ones, with their ASN.1 wrapping. This gives 5,809 + 5,824 bytes for an ML-DSA-65 leaf and intermediate.</p>
+<h3 id="42-satellite-link-model">4.2 Satellite link model</h3>
+<p>Each trial draws an independent link (<code>v2/sim/link_model.py</code>):</p>
+<ul>
+<li>Handovers at 12, 27, 42 and 57 s past every minute [8, 9].</li>
+<li>Each handover disrupts the link for 0.10–0.40 s (uniform), with 50 % loss and 20–80 ms extra RTT.</li>
+<li>Between handovers, base RTT of 25–45 ms, a new value per satellite slot, plus exponential jitter (mean 2 ms) and 0.2 % background loss.</li>
+<li>Uplink 20 Mbit/s, downlink 100 Mbit/s.</li>
+</ul>
+<p>With these settings the long-run loss is about 1 %, in line with the roughly 1.4 % "micro-loss", mostly at handovers, reported for Starlink [10]. Section 5.6 varies every one of these values.</p>
+<h3 id="43-quic-handshake-model">4.3 QUIC handshake model</h3>
+<p><code>v2/sim/quic_sim.py</code> is a discrete-event model of both endpoints. It splits the ClientHello and server flight into 1,200-byte datagrams with 60 bytes of packet overhead. It enforces the 3× limit and the 10-packet initial window, buffers Handshake packets until the ServerHello arrives, and detects loss by packet threshold (3) and time threshold (9/8 RTT). It runs PTO timers with exponential backoff and an initial RTT of 333 ms, sends client anti-deadlock probes, and arms no server PTO while blocked by the amplification limit, all as in RFC 9002 [5]. Crypto time from Table 2 is added at both ends. A handshake is complete when the client holds and has verified the whole server flight. Time is counted from the moment the application asks to connect.</p>
+<p>Simplifications: no 0-RTT resumption, no Retry, no congestion-window reduction during the handshake, and no IP fragmentation (QUIC never fragments).</p>
+<h3 id="44-experiments">4.4 Experiments</h3>
+<ul>
+<li><strong>Main comparison:</strong> 20,000 connections per set-up, start times uniform over a minute, each with its own link. Also 5,000 per set-up on a terrestrial link (30 ms RTT, 0.1 % loss, no handovers).</li>
+<li><strong>Handover sweep:</strong> 400 connections at each of 37 start offsets from −1.0 to +0.8 s around a handover.</li>
+<li><strong>Ablation:</strong> 20,000 connections for each subset of HAE.</li>
+<li><strong>All PQ combinations:</strong> 5,000 connections each.</li>
+<li><strong>Robustness:</strong> 5,000 connections per value of handover loss, handover length, background loss, base RTT, schedule jitter, HAE guard and HAE seed.</li>
+</ul>
+<p>The full run takes about one minute and is deterministic (<code>python3 run_experiments.py</code>).</p>
+<hr />
+<h2 id="5-results">5. Results</h2>
+<h3 id="51-rq1-four-way-comparison">5.1 RQ1: four-way comparison</h3>
+<p><strong>Table 4. Handshake time over the Starlink model</strong> (20,000 connections each).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Set-up</th>
+<th>Mean</th>
+<th>Median</th>
+<th>p95</th>
+<th>p99</th>
+<th>Over 1 s</th>
+<th>Upload / download bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RSA-2048</td>
+<td>55.8 ms</td>
+<td>42.1 ms</td>
+<td>54.0 ms</td>
+<td>1,032 ms</td>
+<td>1.10 %</td>
+<td>1,963 / 2,927</td>
+</tr>
+<tr>
+<td>ECC P-256</td>
+<td>56.5 ms</td>
+<td>41.1 ms</td>
+<td>53.1 ms</td>
+<td>1,035 ms</td>
+<td>1.30 %</td>
+<td>1,700 / 1,883</td>
+</tr>
+<tr>
+<td>ML-KEM-768 + ML-DSA-65</td>
+<td>103.4 ms</td>
+<td>85.5 ms</td>
+<td>109.5 ms</td>
+<td>1,077 ms</td>
+<td>1.54 %</td>
+<td>4,137 / 18,090</td>
+</tr>
+<tr>
+<td><strong>PQ + HAE</strong></td>
+<td><strong>88.9 ms</strong></td>
+<td><strong>83.9 ms</strong></td>
+<td><strong>106.1 ms</strong></td>
+<td><strong>287 ms</strong></td>
+<td><strong>0.01 %</strong></td>
+<td>7,741 / 19,461</td>
+</tr>
+<tr>
+<td>Terrestrial reference: PQ</td>
+<td>77.3 ms</td>
+<td>73.9 ms</td>
+<td>83.3 ms</td>
+<td>101 ms</td>
+<td>0.24 %</td>
+<td>4,100 / 18,006</td>
+</tr>
+</tbody>
+</table></div>
+<p>Three things stand out. First, the median PQ handshake takes about one extra round trip (85.5 vs 41–42 ms), because its 16 KB flight exceeds both the 7.2 KB amplification budget (in 100 % of runs) and the 12 KB initial window. Second, the tail is set by handovers, not by algorithm: RSA, ECC and PQ all have a p99 just above one second, the length of QUIC's first retry timer. Third, HAE removes that tail. PQ + HAE has a p99 of 287 ms, better than today's RSA and ECC.</p>
+<h3 id="52-rq2-what-a-handover-does">5.2 RQ2: what a handover does</h3>
+<p>When a PQ handshake starts exactly at a handover, its mean time is 913 ms, and 72 % of such handshakes take over one second. RSA (784 ms) and ECC (809 ms) suffer almost as much. The damage lasts while the disruption lasts. Starting 0.3 s after the handover gives 265 ms for PQ, and starting 0.4 s after gives normal times. With HAE, the same start times give 400, 115 and 85 ms, and at most 0.5 % of handshakes exceed one second at any offset.</p>
+<p>The cause is the first timeout. When the ClientHello or the server's first packets are lost, neither side has measured the RTT yet, so the retry waits 3 × 333 ms ≈ 1 s. If the retry also falls inside the disruption, the next one waits 2 s.</p>
+<h3 id="53-design-study-why-the-start-gate-was-dropped">5.3 Design study: why the start gate was dropped</h3>
+<p>Version 1 of this project proposed a <em>start gate</em>: delay a new handshake until the predicted handover window has passed. In version 2 we tested it against alternatives on the same 20,000 connections:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Variant</th>
+<th>Mean</th>
+<th>p95</th>
+<th>p99</th>
+<th>Worst</th>
+<th>Over 1 s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard QUIC</td>
+<td>104.7 ms</td>
+<td>108.9 ms</td>
+<td>1,080 ms</td>
+<td>3,096 ms</td>
+<td>1.70 %</td>
+</tr>
+<tr>
+<td>Start gate only (v1 idea)</td>
+<td>101.1 ms</td>
+<td>134.1 ms</td>
+<td>569 ms</td>
+<td>1,496 ms</td>
+<td>0.34 %</td>
+</tr>
+<tr>
+<td>HAE (final)</td>
+<td>89.0 ms</td>
+<td>106.4 ms</td>
+<td>290 ms</td>
+<td>816 ms</td>
+<td>0.00 %</td>
+</tr>
+<tr>
+<td>HAE + start gate</td>
+<td>91.2 ms</td>
+<td>108.2 ms</td>
+<td>377 ms</td>
+<td>816 ms</td>
+<td>0.00 %</td>
+</tr>
+</tbody>
+</table></div>
+<p>The gate helps, but it charges every connection near a handover a fixed wait (4 % are delayed, 12 ms on average), and it raises p95 by 25 ms. Once retries are handover-aware, a handshake that starts at once and loses a packet recovers about when a delayed one would have started. The gate then only adds delay. This confirms the weakness the first version showed and explains it.</p>
+<h3 id="54-rq4-ablation">5.4 RQ4: ablation</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Variant (PQ, 20,000 connections each)</th>
+<th>Mean</th>
+<th>p99</th>
+<th>Worst</th>
+<th>Over 1 s</th>
+<th>Extra upload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard QUIC</td>
+<td>104.7 ms</td>
+<td>1,080 ms</td>
+<td>3,096 ms</td>
+<td>1.70 %</td>
+<td>—</td>
+</tr>
+<tr>
+<td>HAE-3 amplification credit only</td>
+<td>102.6 ms</td>
+<td>1,082 ms</td>
+<td>3,067 ms</td>
+<td>1.68 %</td>
+<td>+3.6 KB</td>
+</tr>
+<tr>
+<td>HAE-1 seeded initial RTT only</td>
+<td>91.3 ms</td>
+<td>278 ms</td>
+<td>1,571 ms</td>
+<td>0.03 %</td>
+<td>none</td>
+</tr>
+<tr>
+<td>HAE-1 + HAE-2</td>
+<td>91.1 ms</td>
+<td>305 ms</td>
+<td>1,571 ms</td>
+<td>0.01 %</td>
+<td>none</td>
+</tr>
+<tr>
+<td>HAE-1 + HAE-2 + HAE-3 (HAE)</td>
+<td>89.0 ms</td>
+<td>290 ms</td>
+<td>816 ms</td>
+<td>0.00 %</td>
+<td>+3.6 KB</td>
+</tr>
+</tbody>
+</table></div>
+<p>HAE-1 is the largest single gain: a known RTT turns a one-second first retry into one of about 135 ms. HAE-2 removes the remaining retries that would be wasted inside a handover, cutting the cases over 1 s from 0.03 % to 0.01 %. Combined with HAE-3 it halves the worst case. HAE-3 alone barely helps, because the 10-packet initial window still forces a second round. It pays off when it removes the last extra round trip. For ML-KEM-512 + Falcon-512, HAE cuts the mean from 95.8 to 49.4 ms, because the whole 5.9 KB flight then fits in the first round.</p>
+<h3 id="55-all-pq-combinations">5.5 All PQ combinations</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Combination</th>
+<th>Server flight</th>
+<th>Mean: standard → HAE</th>
+<th>p99: standard → HAE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ML-KEM-512 + Falcon-512</td>
+<td>5.9 KB</td>
+<td>95.8 → 49.4 ms</td>
+<td>1,060 → 234 ms</td>
+</tr>
+<tr>
+<td>ML-KEM-768 + ML-DSA-44</td>
+<td>12.3 KB</td>
+<td>100.8 → 85.2 ms</td>
+<td>1,069 → 250 ms</td>
+</tr>
+<tr>
+<td>X25519MLKEM768 + ML-DSA-44</td>
+<td>12.4 KB</td>
+<td>101.0 → 85.3 ms</td>
+<td>1,069 → 251 ms</td>
+</tr>
+<tr>
+<td>ML-KEM-768 + ML-DSA-65</td>
+<td>16.3 KB</td>
+<td>102.5 → 88.5 ms</td>
+<td>1,072 → 276 ms</td>
+</tr>
+<tr>
+<td>ML-KEM-1024 + ML-DSA-87</td>
+<td>22.0 KB</td>
+<td>108.7 → 90.9 ms</td>
+<td>1,074 → 281 ms</td>
+</tr>
+<tr>
+<td>ML-KEM-768 + SLH-DSA-128s</td>
+<td>26.1 KB</td>
+<td>276.0 → 235.3 ms</td>
+<td>1,225 → 438 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every combination gains. SLH-DSA is slowest mainly because signing takes 138 ms on the server.</p>
+<h3 id="56-robustness">5.6 Robustness</h3>
+<p>We changed one assumption at a time (5,000 connections per point, ML-KEM-768 + ML-DSA-65):</p>
+<ul>
+<li><strong>Handover loss 10–100 %:</strong> standard p99 385–1,088 ms; HAE 228–357 ms, never above 0.02 % over 1 s.</li>
+<li><strong>Longest handover 0.2–1.2 s:</strong> HAE stays strong while disruptions last up to about 0.6 s (p99 478 ms). At 1.2 s, far beyond its 0.25 s guard, its p99 reaches 1,020 ms and 1.1 % exceed one second, still better than standard (4.3 %).</li>
+<li><strong>Background loss 0–2 %:</strong> HAE p99 284–376 ms; standard rises from 1.5 % to 5.1 % over 1 s.</li>
+<li><strong>Base RTT 20–100 ms:</strong> HAE p99 237–430 ms; standard about 1,060–1,170 ms.</li>
+<li><strong>Handover start jitter up to 0.2 s:</strong> HAE p99 316–337 ms; the schedule does not need to be exact.</li>
+<li><strong>HAE guard 0.10–0.60 s:</strong> p99 243–548 ms. A guard near the true typical disruption works best, and a long guard wastes time.</li>
+<li><strong>HAE RTT seed 30–150 ms:</strong> p99 302–533 ms. A seed close to the real RTT is best, but even a poor seed far beats 333 ms.</li>
+</ul>
+<hr />
+<h2 id="6-the-hae-scheme">6. The HAE scheme</h2>
+<p>HAE needs two facts: that the path is a Starlink-like LEO link (a dish reports this, and a server can recognise the satellite operator's address range), and the public handover schedule. It changes timer behaviour and padding only; no new frames, no protocol extension, and it interoperates with unmodified peers.</p>
+<p><strong>HAE-1 Seeded initial RTT.</strong> Before the first RTT sample, use the known LEO path RTT (we use 45 ms, the 25–45 ms range plus margin) instead of 333 ms. RFC 9002 [5, §6.2.2] allows a previous RTT to be used. The first retry then fires after about 135 ms. The server applies the same seed for LEO clients.</p>
+<p><strong>HAE-2 Handover-aligned PTO.</strong> Predicted windows are [mark − 30 ms, mark + 250 ms] for each mark at 12, 27, 42 and 57 s. If a PTO would fire inside one, it is moved to the end of the window, and that move does not double the next timeout.</p>
+<pre><code>on PTO deadline d:
+    w = predicted_window_containing(d)
+    if w exists:
+        reschedule PTO at w.end + 5 ms          # do not waste a probe in the outage
+        keep pto_count unchanged
+    else:
+        send probe; pto_count += 1
+</code></pre>
+<p><strong>HAE-3 Amplification credit.</strong> When the client offers a PQ key share, it expects a large certificate flight and adds padding datagrams to its first flight. That makes three times its bytes cover the expected flight, capped at the initial window: three extra 1,200-byte datagrams for ML-DSA-65. The cost is 3.6 KB of upload per new connection. Section 5.4 shows when it pays.</p>
+<p><strong>Deployment.</strong> HAE-1 and HAE-2 are local timer changes in a QUIC library such as quiche, ngtcp2 or msquic, enabled when the path is known to be LEO. HAE-3 is a client-side padding rule.</p>
+<hr />
+<h2 id="7-limitations-and-threats-to-validity">7. Limitations and threats to validity</h2>
+<ul>
+<li><strong>Simulation, not measurement.</strong> We did not run a real QUIC stack over a real dish. The model follows the RFCs, but real stacks differ in details such as ACK frequency, pacing and coalescing.</li>
+<li><strong>Modelled link.</strong> Handover duration, loss and delay come from the literature, not our own traces. Section 5.6 shows the conclusions hold across wide ranges, but absolute numbers will shift.</li>
+<li><strong>Schedule dependence.</strong> HAE-2 relies on Starlink's fixed timing. Obstructed or moving dishes also switch at other times [29, 30]. Other constellations may not publish or follow a fixed schedule.</li>
+<li><strong>Seeding risk.</strong> With very slow server signing (SLH-DSA, 138 ms), the seeded client timer fires before the server can answer, causing about four spurious ClientHello resends per connection. A deployed seed should add the expected server compute time.</li>
+<li><strong>Certificate sizes for PQ</strong> are derived, not issued by a real PQ certificate authority, and leave out extras such as Certificate Transparency timestamps.</li>
+<li><strong>Tuning on the same model.</strong> The 0.25 s guard and 45 ms seed were chosen on this model. The robustness sweeps show the effect of other values, but they should be re-tuned on real traces.</li>
+</ul>
+<hr />
+<h2 id="8-next-steps-toward-publication">8. Next steps toward publication</h2>
+<ol>
+<li>Implement HAE-1/2/3 in a real QUIC stack (quiche or ngtcp2 with liboqs) and replay our traces through Linux netem, using the Docker set-up already in the repository.</li>
+<li>Capture real Starlink traces (or use public datasets [9]) and validate the link model.</li>
+<li>Add 0-RTT resumption, Retry and certificate compression to the model.</li>
+<li>Candidate venues: ACM LEO-NET workshop, NDSS SpaceSec workshop, IEEE COMSNETS (Bengaluru), IEEE ANTS (India), or a short paper at IEEE ICC/Globecom workshops.</li>
+</ol>
+<hr />
+<h2 id="9-conclusion">9. Conclusion</h2>
+<p>Post-quantum handshakes are fast to compute but about nine times heavier to send than ECC, which costs an extra round trip and more exposure to loss. On Starlink-like links, the 15-second handover schedule causes rare but severe one-second stalls for every algorithm, and PQ handshakes are hit the most. Using the same public schedule, three small, standards-compliant changes (HAE) remove almost all of those stalls. The result is quantum-safe connections that are more reliable over satellite than today's classical ones.</p>
+<hr />
+<h2 id="references">References</h2>
+<p>[1] NIST, FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard, August 2024. <a href="https://csrc.nist.gov/pubs/fips/203/final">https://csrc.nist.gov/pubs/fips/203/final</a></p>
+<p>[2] NIST, FIPS 204: Module-Lattice-Based Digital Signature Standard, August 2024. <a href="https://csrc.nist.gov/pubs/fips/204/final">https://csrc.nist.gov/pubs/fips/204/final</a></p>
+<p>[3] NIST, FIPS 205: Stateless Hash-Based Digital Signature Standard, August 2024. <a href="https://csrc.nist.gov/pubs/fips/205/final">https://csrc.nist.gov/pubs/fips/205/final</a></p>
+<p>[4] J. Iyengar, M. Thomson (eds.), RFC 9000: QUIC: A UDP-Based Multiplexed and Secure Transport, 2021. <a href="https://www.rfc-editor.org/rfc/rfc9000">https://www.rfc-editor.org/rfc/rfc9000</a></p>
+<p>[5] J. Iyengar, I. Swett (eds.), RFC 9002: QUIC Loss Detection and Congestion Control, 2021. <a href="https://www.rfc-editor.org/rfc/rfc9002">https://www.rfc-editor.org/rfc/rfc9002</a></p>
+<p>[6] E. Rescorla, RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3, 2018. <a href="https://www.rfc-editor.org/rfc/rfc8446">https://www.rfc-editor.org/rfc/rfc8446</a></p>
+<p>[7] M. Thomson, S. Turner (eds.), RFC 9001: Using TLS to Secure QUIC, 2021. <a href="https://www.rfc-editor.org/rfc/rfc9001">https://www.rfc-editor.org/rfc/rfc9001</a></p>
+<p>[8] H. B. Tanveer et al., Making Sense of Constellations: Methodologies for Understanding Starlink's Scheduling Algorithms, arXiv:2307.00402, 2023. <a href="https://arxiv.org/abs/2307.00402">https://arxiv.org/abs/2307.00402</a></p>
+<p>[9] J. Pan, J. Zhao, L. Cai, Measuring the Satellite Links of a LEO Network, IEEE ICC 2024. <a href="https://www.ece.uvic.ca/~cai/icc24.pdf">https://www.ece.uvic.ca/~cai/icc24.pdf</a></p>
+<p>[10] G. Huston, Measuring Starlink Protocol Performance, APNIC, 2025. <a href="https://labs.apnic.net/presentations/store/2025-05-07-starlink-lacnic.pdf">https://labs.apnic.net/presentations/store/2025-05-07-starlink-lacnic.pdf</a></p>
+<p>[11] V. Kamel, J. Zhao, D. Li, J. Pan, StarQUIC: Tuning Congestion Control Algorithms for QUIC over LEO Satellite Networks, ACM LEO-NET 2024. <a href="https://doi.org/10.1145/3636534.3696227">https://doi.org/10.1145/3636534.3696227</a></p>
+<p>[12] StarTCP: Handover-aware Transport Protocol for Starlink, ACM APNet 2024. <a href="https://doi.org/10.1145/3663408.3665803">https://doi.org/10.1145/3663408.3665803</a></p>
+<p>[13] X. Cao, X. Zhang, SaTCP: Link-Layer Informed TCP Adaptation for Highly Dynamic LEO Satellite Networks, IEEE INFOCOM 2023. <a href="https://par.nsf.gov/servlets/purl/10467350">https://par.nsf.gov/servlets/purl/10467350</a></p>
+<p>[14] N. B. M. Shukeri et al., Adaptive Handover Detection for QUIC over LEO Satellite Networks, 2026. <a href="https://eprints.gla.ac.uk/390916/">https://eprints.gla.ac.uk/390916/</a></p>
+<p>[15] G. H. Hong, Y. Lee, C. Lee, J. H. Park, Experimental evaluation of PQ-WireGuard and PQ-IPsec over LEO satellite networks, ICT Express, 2026. <a href="https://doi.org/10.1016/j.icte.2026.03.005">https://doi.org/10.1016/j.icte.2026.03.005</a></p>
+<p>[16] Y. E. Kwon, J. W. Yoon, The 1-RTT Penalty: Quantifying the Recurring Cost of PQC Fragmentation in LEO Handovers and ISLs, NDSS SpaceSec 2026. <a href="https://www.ndss-symposium.org/wp-content/uploads/spacesec26-9.pdf">https://www.ndss-symposium.org/wp-content/uploads/spacesec26-9.pdf</a></p>
+<p>[17] A. Mutlugun, Y. Hanna, K. Akkaya, Performance Evaluation of Quantum-Resistant IKEv2 Protocol for Satellite Networking Environments, IEEE VCC 2024. <a href="https://doi.org/10.1109/VCC63113.2024.10914395">https://doi.org/10.1109/VCC63113.2024.10914395</a></p>
+<p>[18] E. Eichen, S. Llosa, Y. Chen, S. Ha, Practical Post-Quantum Cryptography for Bandwidth Constrained or Non-Terrestrial Networks, and Power Constrained Devices, arXiv:2607.23007, 2026. <a href="https://arxiv.org/abs/2607.23007">https://arxiv.org/abs/2607.23007</a></p>
+<p>[19] J. A. Montenegro, R. Rios, J. Bonilla, Comparative Analysis of Post-Quantum Handshake Performance in QUIC and TLS Protocols, Computer Networks 275:111957, 2025. <a href="https://doi.org/10.1016/j.comnet.2025.111957">https://doi.org/10.1016/j.comnet.2025.111957</a></p>
+<p>[20] M. Raavi, S. Wuthier, P. Chandramouli, X. Zhou, S.-Y. Chang, QUIC Protocol with Post-Quantum Authentication, 2022. <a href="https://par.nsf.gov/servlets/purl/10423198">https://par.nsf.gov/servlets/purl/10423198</a></p>
+<p>[21] D. Sikeridis, P. Kampanakis, M. Devetsikiotis, Post-Quantum Authentication in TLS 1.3: A Performance Study, NDSS 2020. <a href="https://eprint.iacr.org/2020/071">https://eprint.iacr.org/2020/071</a></p>
+<p>[22] P. Kampanakis et al., Vision Paper: Do We Need to Change Some Things? Open Questions Posed by the Upcoming Post-Quantum Migration to Existing Standards and Deployments, IACR ePrint 2023/266. <a href="https://eprint.iacr.org/2023/266">https://eprint.iacr.org/2023/266</a></p>
+<p>[23] M. Nawrocki et al., On the Interplay between TLS Certificates and QUIC Performance, ACM CoNEXT 2022. <a href="https://arxiv.org/abs/2211.02421">https://arxiv.org/abs/2211.02421</a></p>
+<p>[24] Rahul, M. K. Hanawal, Saravanan V, S. G. Kulkarni, K. T. Reddy, PQC Migration: End-to-End Performance Profiling of Post Quantum Cryptographic Algorithms in mTLS, arXiv:2611.21206, 2026. <a href="https://arxiv.org/abs/2611.21206">https://arxiv.org/abs/2611.21206</a></p>
+<p>[25] V. M. Dubey, G. Varshney, Measurement Study of Post-Quantum Readiness of Internet: 2026, arXiv:2606.16473, 2026. <a href="https://arxiv.org/abs/2606.16473">https://arxiv.org/abs/2606.16473</a></p>
+<p>[26] Open Quantum Safe project, liboqs. <a href="https://openquantumsafe.org/liboqs/">https://openquantumsafe.org/liboqs/</a></p>
+<p>[27] C. Turino, W. J. Buchanan, O. Lo, C. Thuemmler, PQC-LEO: An Evaluation Framework for Post-Quantum Cryptographic Algorithms, arXiv:2603.06149, 2026. <a href="https://arxiv.org/abs/2603.06149">https://arxiv.org/abs/2603.06149</a></p>
+<p>[28] P. W. Shor, Algorithms for Quantum Computation: Discrete Logarithms and Factoring, IEEE FOCS 1994.</p>
+<p>[29] Starlink under obstruction: responsive routing in LEO satellite networks, OASIcs NINeS 2026. <a href="https://drops.dagstuhl.de/storage/01oasics/oasics-vol139-nines2026/OASIcs.NINeS.2026.7/OASIcs.NINeS.2026.7.pdf">https://drops.dagstuhl.de/storage/01oasics/oasics-vol139-nines2026/OASIcs.NINeS.2026.7/OASIcs.NINeS.2026.7.pdf</a></p>
+<p>[30] Demystifying Starlink Network Performance under Vehicular Mobility with Dynamic Beam Switching, arXiv:2601.13790, 2026. <a href="https://arxiv.org/abs/2601.13790">https://arxiv.org/abs/2601.13790</a></p>
+<hr />
+<h2 id="appendix-a-reproducing-the-results">Appendix A. Reproducing the results</h2>
+<pre><code># 1. Measure algorithms (needs liboqs 0.14.0 and OpenSSL 3)
+cd v2/bench
+gcc -O2 -o cryptobench cryptobench.c -loqs -lcrypto
+./cryptobench 300 &gt; results/crypto_results.jsonl
+python3 certsizes.py results/crypto_results.jsonl results/cert_sizes.json
+
+# 2. Run every experiment (standard library only, about one minute)
+cd ../sim
+python3 run_experiments.py            # writes v2/results/results_v2.json
+</code></pre>
+<h2 id="appendix-b-originality-statement">Appendix B. Originality statement</h2>
+<p>All text in this report was written for this project. Facts taken from other work are cited, and no passage is copied from a source. Every number in Sections 4 and 5 is produced by the code in this repository and can be regenerated with Appendix A. Version 1 of the project, including its earlier numbers, is kept unchanged under <code>docs/versions/v1/</code> and git tag <code>v1.0</code>.</p></main></body></html>

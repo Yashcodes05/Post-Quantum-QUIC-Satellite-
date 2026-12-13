@@ -8,3 +8,6 @@ venv/
 *.pcapng
 .DS_Store
 Thumbs.db
+
+# v2 build outputs
+v2/bench/cryptobench
